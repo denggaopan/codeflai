@@ -272,6 +272,10 @@ export function registerIpc(deps: RegisterIpcDependencies): () => void {
       }
     ],
 
+    // No payload: the main process picks the projects (Git ones hosting an ordinary session) and
+    // runs a fixed read-only git query, so the renderer never names a directory to run git in.
+    [IPC.projectBranches, async (): Promise<Record<string, string>> => projectService.currentBranches()],
+
     [
       IPC.projectIssueRuns,
       async (_event, payload): Promise<IssueRun[]> => {

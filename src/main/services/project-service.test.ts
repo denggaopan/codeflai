@@ -368,3 +368,53 @@ describe('ProjectService: repository remotes', () => {
     expect(store.update).not.toHaveBeenCalled()
   })
 })
+
+describe('ProjectService.currentBranches', () => {
+  const ok = (stdout: string) => ({ stdout, stderr: '', exitCode: 0 })
+  const project = (id: string, repo: boolean): ProjectRecord => ({
+    id,
+    name: id,
+    path: `/repos/${id}`,
+    ...(repo ? { repoRoot: `/repos/${id}` } : {}),
+    createdAt: '2026-08-26T00:00:00.000Z'
+  })
+  const ordinary = (projectId: string): AppState['sessions'][number] => ({
+    id: `ordinary-${projectId}`, projectId, kind: 'claude', title: 't', titleState: 'complete',
+    createdAt: '2026-08-26T00:00:00.000Z', mode: 'ordinary', launchPath: `/repos/${projectId}`, status: 'running'
+  })
+  const worktree = (projectId: string): AppState['sessions'][number] => ({
+    id: `worktree-${projectId}`, projectId, kind: 'claude', title: 't', titleState: 'complete',
+    createdAt: '2026-08-26T00:00:00.000Z', mode: 'worktree', worktreeName: 'worktree-1', worktreePath: `/repos/${projectId}/.worktrees/worktree-1`,
+    branchName: 'worktree-1', launchPath: `/repos/${projectId}/.worktrees/worktree-1`, status: 'running'
+  })
+  const storeOf = (state: AppState) => ({ load: vi.fn(async () => structuredClone(state)), update: vi.fn() }) as unknown as SessionStore
+
+  it('reads the branch of every Git project hosting an ordinary session, and only those', async () => {
+    const state: AppState = {
+      ...emptyState(),
+      projects: [project('onBranch', true), project('detached', true), project('worktreeOnly', true), project('plain', false), project('broken', true)],
+      sessions: [ordinary('onBranch'), ordinary('detached'), worktree('worktreeOnly'), ordinary('plain'), ordinary('broken')]
+    }
+    const run = vi.fn(async (_file: string, args: readonly string[]) => {
+      const [, path, command] = args
+      if (path === '/repos/onBranch' && command === 'symbolic-ref') return ok('feature/login\n')
+      if (path === '/repos/detached' && command === 'rev-parse') return ok('abc1234\n')
+      throw new Error(`git failed: ${args.join(' ')}`)
+    })
+    const service = new ProjectService(storeOf(state), runnerWith(run))
+
+    await expect(service.currentBranches()).resolves.toEqual({ onBranch: 'feature/login', detached: 'abc1234' })
+    expect(run).toHaveBeenCalledWith('git', ['-C', '/repos/onBranch', 'symbolic-ref', '--short', '-q', 'HEAD'])
+    const queried = new Set(run.mock.calls.map(([, args]) => args[1]))
+    expect(queried.has('/repos/worktreeOnly')).toBe(false)
+    expect(queried.has('/repos/plain')).toBe(false)
+  })
+
+  it('never rejects, even when the store cannot be read', async () => {
+    const store = { load: vi.fn().mockRejectedValue(new Error('corrupt')), update: vi.fn() } as unknown as SessionStore
+    const service = new ProjectService(store, runnerWith(vi.fn()))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await expect(service.currentBranches()).resolves.toEqual({})
+  })
+})

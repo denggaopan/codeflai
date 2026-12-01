@@ -283,7 +283,7 @@ type Harness = {
   ipcMain: FakeIpcMain
   window: ReturnType<typeof fakeWindow>
   dialog: ReturnType<typeof fakeDialog>
-  projectService: { register: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; reorder: ReturnType<typeof vi.fn>; reopen: ReturnType<typeof vi.fn>; removeRecent: ReturnType<typeof vi.fn>; clone: ReturnType<typeof vi.fn>; cancelClone: ReturnType<typeof vi.fn>; emitProgress: (progress: CloneProgress) => void; progressListenerCount: () => number }
+  projectService: { register: ReturnType<typeof vi.fn>; get: ReturnType<typeof vi.fn>; reorder: ReturnType<typeof vi.fn>; reopen: ReturnType<typeof vi.fn>; removeRecent: ReturnType<typeof vi.fn>; clone: ReturnType<typeof vi.fn>; cancelClone: ReturnType<typeof vi.fn>; currentBranches: ReturnType<typeof vi.fn>; emitProgress: (progress: CloneProgress) => void; progressListenerCount: () => number }
   coordinator: FakeCoordinator
   externalAppService: { openInVSCode: ReturnType<typeof vi.fn>; openInExplorer: ReturnType<typeof vi.fn>; openRepository: ReturnType<typeof vi.fn> }
   appInfoService: {
@@ -325,6 +325,7 @@ const buildHarness = (options: {
     removeRecent: vi.fn(async () => undefined),
     clone: vi.fn(async () => project),
     cancelClone: vi.fn(),
+    currentBranches: vi.fn(async (): Promise<Record<string, string>> => ({ 'project-1': 'main' })),
     onProgress: (listener: (progress: CloneProgress) => void) => {
       progressListeners.add(listener)
       return () => progressListeners.delete(listener)
@@ -497,6 +498,14 @@ describe('registerIpc: recent projects and clone', () => {
       await expect(ipcMain.invoke(IPC.projectClone, invalid)).rejects.toBeInstanceOf(z.ZodError)
     }
     expect(projectService.clone).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers the current branches without accepting a payload', async () => {
+    const { ipcMain, projectService } = buildHarness()
+
+    await expect(ipcMain.invoke(IPC.projectBranches)).resolves.toEqual({ 'project-1': 'main' })
+
+    expect(projectService.currentBranches).toHaveBeenCalledWith()
   })
 
   it('cancels a running clone without accepting a payload', async () => {
@@ -1348,6 +1357,7 @@ describe('registerIpc: disposer', () => {
       IPC.projectOpenVSCode,
       IPC.projectOpenFolder,
       IPC.projectCopyPath,
+      IPC.projectBranches,
       IPC.sessionCreate,
       IPC.sessionRestore,
       IPC.sessionDelete,

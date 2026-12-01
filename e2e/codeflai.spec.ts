@@ -696,7 +696,9 @@ test('creates PowerShell and Command Prompt sessions with the bypass warning abs
   const powershellRow = sessionRowByKind('powershell')
   await expect(powershellRow).toHaveCount(1, { timeout: 20_000 })
   await expect(powershellRow.locator('.session-status-dot')).toHaveAttribute('data-status', 'running', { timeout: 20_000 })
-  await expect(powershellRow.locator('.session-secondary')).toHaveText('Ordinary session')
+  // An ordinary session in a Git project shows the branch its working tree is on, read live
+  // through the real main-process git call (the fixture repo is created on `main`).
+  await expect(powershellRow.locator('.session-secondary')).toHaveText('main')
   await expect(visibleBypassWarnings()).toHaveCount(0)
 
   // Regression guard: a freshly created session's terminal must own keyboard focus, so

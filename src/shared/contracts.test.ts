@@ -330,6 +330,7 @@ describe('shared contracts', () => {
       projectRemove: 'project:remove',
       projectReorder: 'project:reorder',
       projectIssueRuns: 'project:issue-runs',
+      projectBranches: 'project:branches',
       sessionCreate: 'session:create',
       sessionRestore: 'session:restore',
       sessionRename: 'session:rename',

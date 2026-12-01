@@ -21,6 +21,7 @@ import SettingsDialog from './SettingsDialog'
 import SessionFilters, { type SessionStatusFilter } from './SessionFilters'
 import SessionRow, { TrashGlyph } from './SessionRow'
 import { useDragSort, type DropPlacement } from './use-drag-sort'
+import { branchProjectsKey, useProjectBranches } from './use-project-branches'
 import { ROW_POPOVER_GAP, useScrollportPopoverLayout } from './use-scrollport-popover'
 
 function FolderGlyph() {
@@ -91,6 +92,7 @@ export default function ProjectSidebar() {
   const { t } = useTranslation()
   const platform = useAppStore((state) => state.platform)
   const appState = useAppStore((state) => state.appState)
+  const projectBranches = useProjectBranches(branchProjectsKey(appState))
   const capabilities = useAppStore((state) => state.capabilities)
   const activeProjectId = useAppStore((state) => state.activeProjectId)
   const activeSessionId = useAppStore((state) => state.activeSessionId)
@@ -888,6 +890,7 @@ export default function ProjectSidebar() {
                       onRequestStop={(trigger) => handleRequestStop(session, trigger)}
                       onRequestDelete={(trigger) => handleRequestDelete(session, trigger)}
                       onRowHidden={() => searchTriggerRef.current?.focus()}
+                      branch={project.repoRoot !== undefined ? (projectBranches ? projectBranches[project.id] ?? null : undefined) : null}
                     />
                   ))}
                 </ul>

@@ -59,6 +59,7 @@ const createFakeApi = (): FakeApi => ({
   copyProjectPath: vi.fn(async (_projectId: string): Promise<string> => 'E:\projects\app'),
   removeProject: vi.fn(async (_projectId: string): Promise<void> => undefined),
   getIssueRuns: vi.fn(async (_projectId: string): Promise<IssueRun[]> => []),
+  getProjectBranches: vi.fn(async (): Promise<Record<string, string>> => ({})),
   createSession: vi.fn(async () => {
     throw new Error('createSession not stubbed for this test')
   }),
@@ -2172,6 +2173,34 @@ describe('ProjectSidebar', () => {
 
     expect(screen.getByText('Ordinary session')).toBeInTheDocument()
     expect(screen.getByText(runningWorktreeSession.worktreeName as string)).toBeInTheDocument()
+    // Not a Git project: nothing to ask the main process for.
+    expect(api.getProjectBranches).not.toHaveBeenCalled()
+  })
+
+  it('shows the current branch under an ordinary session of a Git project, and follows a switch', async () => {
+    const gitProject: ProjectRecord = { ...project1, repoRoot: project1.path }
+    api.getProjectBranches = vi.fn(async () => ({ [gitProject.id]: 'main' }))
+    window.codeflai = api
+    seedStore({ version: 1, projects: [gitProject], sessions: [stoppedSession, runningWorktreeSession] })
+    render(<ProjectSidebar />)
+
+    expect(await screen.findByText('main')).toHaveAttribute('title', 'main')
+    expect(screen.queryByText('Ordinary session')).not.toBeInTheDocument()
+    // The worktree session keeps its own name; its branch never moves.
+    expect(screen.getByText(runningWorktreeSession.worktreeName as string)).toBeInTheDocument()
+
+    api.getProjectBranches = vi.fn(async () => ({ [gitProject.id]: 'feature/login' }))
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(await screen.findByText('feature/login')).toBeInTheDocument()
+  })
+
+  it('falls back to "Ordinary session" when Git cannot name the branch of a Git project', async () => {
+    const gitProject: ProjectRecord = { ...project1, repoRoot: project1.path }
+    seedStore({ version: 1, projects: [gitProject], sessions: [stoppedSession] })
+    render(<ProjectSidebar />)
+
+    expect(await screen.findByText('Ordinary session')).toBeInTheDocument()
+    expect(api.getProjectBranches).toHaveBeenCalled()
   })
 
   it('marks a stopped session with a restore-hinting status dot and calls restoreSession on click', async () => {

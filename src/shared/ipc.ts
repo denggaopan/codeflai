@@ -15,6 +15,7 @@ export const IPC = {
   projectCopyPath: 'project:copy-path',
   projectRemove: 'project:remove',
   projectIssueRuns: 'project:issue-runs',
+  projectBranches: 'project:branches',
   sessionCreate: 'session:create',
   sessionRestore: 'session:restore',
   sessionRename: 'session:rename',

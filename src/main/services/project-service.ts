@@ -294,6 +294,43 @@ export class ProjectService {
   }
 
   /**
+   * The branch each Git project's working tree is on, keyed by project id, for the projects
+   * that host at least one ordinary session — the sidebar shows it under those rows. A worktree
+   * session needs nothing from here: its branch is its own name and never moves. Read live
+   * rather than stored, because an ordinary session runs in the project directory itself, where
+   * the user or the agent can switch branches at any moment. A detached HEAD reads as its short
+   * commit; a project whose `git` call fails is simply left out. Never rejects: the sidebar
+   * polls this, and a missing Git must only cost the label.
+   */
+  async currentBranches(): Promise<Record<string, string>> {
+    try {
+      const { projects, sessions } = await this.store.load()
+      const wanted = projects.filter((project) =>
+        project.repoRoot !== undefined &&
+        sessions.some((session) => session.projectId === project.id && session.mode === 'ordinary'))
+      const entries = await Promise.all(wanted.map(async (project) => [project.id, await this.findBranch(project.path)] as const))
+      return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined))
+    } catch (error) {
+      console.error('ProjectService: failed to read current branches.', error)
+      return {}
+    }
+  }
+
+  private async findBranch(realPath: string): Promise<string | undefined> {
+    try {
+      const symbolic = (await this.runner.run('git', ['-C', realPath, 'symbolic-ref', '--short', '-q', 'HEAD'])).stdout.trim()
+      if (symbolic) return symbolic
+    } catch {
+      // Detached HEAD (exit 1) or not a repository any more; the commit lookup below tells them apart.
+    }
+    try {
+      return (await this.runner.run('git', ['-C', realPath, 'rev-parse', '--short', 'HEAD'])).stdout.trim() || undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
    * The browsable page of the project's remote, preferring `origin` and otherwise the first
    * remote Git lists. Resolves `undefined` when there is no remote or it is not a web URL
    * (see parseRemoteWebUrl); rejects only when `git` itself fails to run.

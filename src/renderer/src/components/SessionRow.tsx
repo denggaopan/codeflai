@@ -16,6 +16,13 @@ type SessionRowProps = {
   onRequestStop: (trigger: HTMLButtonElement) => void
   onRequestDelete: (trigger: HTMLButtonElement) => void
   onRowHidden: () => void
+  /**
+   * The project's current branch, shown under an ordinary session in place of the generic
+   * label: a string once known, `undefined` while the first read is pending (left blank so the
+   * row does not flash "Ordinary session" first), `null` when there is none to show (not a Git
+   * project, or Git could not tell). Worktree sessions ignore it and show their own name.
+   */
+  branch?: string | null
 }
 
 function PencilGlyph() {
@@ -45,7 +52,7 @@ export function TrashGlyph() {
   )
 }
 
-export default function SessionRow({ session, active, onActivate, dragProps, onRequestStop, onRequestDelete, onRowHidden }: SessionRowProps) {
+export default function SessionRow({ session, active, onActivate, dragProps, onRequestStop, onRequestDelete, onRowHidden, branch = null }: SessionRowProps) {
   const { t } = useTranslation()
   const agentIdle = useAppStore((state) => state.idleAgentSessionIds[session.id] === true)
   const unread = useAppStore((state) => state.unreadSessionIds.includes(session.id))
@@ -61,7 +68,7 @@ export default function SessionRow({ session, active, onActivate, dragProps, onR
   const inputRef = useRef<HTMLInputElement>(null)
   const restoreFocusRef = useRef(false)
   const menuId = useId()
-  const secondary = session.mode === 'worktree' ? session.worktreeName : t('sidebar.ordinarySession')
+  const secondary = session.mode === 'worktree' ? session.worktreeName : branch === null ? t('sidebar.ordinarySession') : branch ?? ''
   const statusLabel = sessionStatusLabel(t, session, agentIdle)
 
   const closeMenu = (restoreFocus = true): void => {

@@ -47,6 +47,8 @@ export type CodeflaiApi = {
   removeProject(projectId: string): Promise<void>
   // The project's automatic issue rounds, newest first.
   getIssueRuns(projectId: string): Promise<IssueRun[]>
+  // Project id → the branch its working tree is on, for Git projects hosting an ordinary session.
+  getProjectBranches(): Promise<Record<string, string>>
   // `extras`: the issue-automation watcher's rendered prompt and translated title; absent for
   // every session the launcher creates.
   createSession(projectId: string, kind: SessionKind, worktree: boolean, extras?: { initialPrompt?: string; title?: string }): Promise<SessionRecord>
@@ -117,6 +119,7 @@ const api: CodeflaiApi = {
   copyProjectPath: (projectId) => ipcRenderer.invoke(IPC.projectCopyPath, { projectId }),
   removeProject: (projectId) => ipcRenderer.invoke(IPC.projectRemove, { projectId }),
   getIssueRuns: (projectId) => ipcRenderer.invoke(IPC.projectIssueRuns, { projectId }),
+  getProjectBranches: () => ipcRenderer.invoke(IPC.projectBranches),
   createSession: (projectId, kind, worktree, extras) => ipcRenderer.invoke(IPC.sessionCreate, { projectId, kind, worktree, ...(extras ?? {}) }),
   restoreSession: (sessionId) => ipcRenderer.invoke(IPC.sessionRestore, { sessionId }),
   renameSession: (sessionId, title) => ipcRenderer.invoke(IPC.sessionRename, { sessionId, title }),
