@@ -25,3 +25,26 @@ export function parseCloneProgress(chunk: string): CloneProgress | undefined {
   }
   return undefined
 }
+
+/** How many of Git's closing lines a failure message keeps. */
+export const CLONE_FAILURE_MAX_LINES = 6
+
+// "Receiving objects:  42% (1553/3697)" and its siblings, with or without the "remote: " prefix.
+const PROGRESS_REFRESH = /^(?:remote: )?[A-Za-z][A-Za-z ]*:\s+\d{1,3}% \(\d+\/\d+\)/u
+const PROGRESS_ANNOUNCEMENT = /^(?:Cloning into |remote: Enumerating objects: |remote: Total \d)/u
+
+/**
+ * Reduces the stderr of a failed `git clone --progress` to the lines that say why it failed.
+ *
+ * With --progress a clone that dies late has already written hundreds of refreshes, and Node
+ * puts all of stderr into the error message -- the reason ends up below several screens of
+ * "Counting objects: 37%". Git states the cause last, so this keeps the closing lines that are
+ * not progress. Returns undefined when nothing but progress was written.
+ */
+export function describeCloneFailure(stderr: string): string | undefined {
+  const lines = stderr
+    .split(/[\r\n]/u)
+    .map((line) => line.trim())
+    .filter((line) => line && !PROGRESS_REFRESH.test(line) && !PROGRESS_ANNOUNCEMENT.test(line))
+  return lines.length > 0 ? lines.slice(-CLONE_FAILURE_MAX_LINES).join('\n') : undefined
+}

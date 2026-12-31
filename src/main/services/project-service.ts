@@ -6,9 +6,10 @@ import type { CloneProgress, ProjectRecord, RepoRemote } from '../../shared/cont
 import { cloneProjectRequestSchema, type CloneProjectRequest } from '../../shared/contracts'
 import { cloneDirectoryName } from '../../shared/git-clone'
 import { normalizeProjectPath } from '../../shared/project-path'
-import { commandRunner } from '../infrastructure/command-runner'
+import { CommandError, commandRunner } from '../infrastructure/command-runner'
 import type { CommandRunner } from '../infrastructure/command-runner'
-import { parseCloneProgress } from './git-clone-progress'
+import type { GitProxyLookup } from '../infrastructure/git-proxy'
+import { describeCloneFailure, parseCloneProgress } from './git-clone-progress'
 import { parseRemoteWebUrl } from './git-remote'
 import { SessionStore } from './session-store'
 
@@ -82,7 +83,9 @@ export class ProjectService {
     private readonly fileSystem: ProjectFileSystem = productionFileSystem,
     private readonly clock: () => Date = () => new Date(),
     private readonly createId: () => string = randomUUID,
-    private readonly platform: NodeJS.Platform = process.platform
+    private readonly platform: NodeJS.Platform = process.platform,
+    // Git ignores the system proxy; the composition root supplies the lookup (see git-proxy.ts).
+    private readonly gitProxy: GitProxyLookup = async () => undefined
   ) {}
 
   async register(selectedPath: string): Promise<ProjectRecord> {
@@ -192,9 +195,12 @@ export class ProjectService {
       }
       let lastProgressAt = 0
       try {
+        // As environment rather than `-c http.proxy`, so a proxy the user configured in Git
+        // itself still wins. Lowercase is the one spelling curl reads for both schemes.
+        const proxy = await this.gitProxy(repositoryUrl).catch(() => undefined)
         await this.runner.run('git', ['-c', 'credential.interactive=false', 'clone', '--progress', '--', repositoryUrl, destination], parent, {
           idleTimeoutMs: CLONE_IDLE_TIMEOUT_MS,
-          env: { GIT_TERMINAL_PROMPT: '0' },
+          env: { GIT_TERMINAL_PROMPT: '0', ...(proxy ? { http_proxy: proxy, https_proxy: proxy } : {}) },
           signal: controller.signal,
           onOutput: (chunk) => {
             const progress = parseCloneProgress(chunk)
@@ -211,6 +217,12 @@ export class ProjectService {
         // makes the next attempt fail at mkdir with "already exists" -- which the user can then
         // only escape by deleting the folder by hand.
         await rm(destination, { recursive: true, force: true }).catch(() => undefined)
+        // Git exiting non-zero on its own (not cancelled, not idle): Node's message is the full
+        // command line plus every progress refresh. Surface only what Git said went wrong.
+        if (error instanceof CommandError && !error.reason) {
+          const detail = describeCloneFailure(error.result.stderr) ?? `exit code ${error.result.exitCode}`
+          throw new Error(`git clone failed: ${detail}`, { cause: error })
+        }
         throw error
       }
       return await this.register(destination)

@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session } from 'electron'
+import { createGitProxyLookup } from './infrastructure/git-proxy'
 import type { Dialog } from 'electron'
 
 import { AGENT_KINDS, type AgentKind } from '../shared/agent-kinds'
@@ -578,7 +579,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     const statePath = join(app.getPath('userData'), 'state.json')
     const store = new SessionStore(statePath)
-    const projectService = new ProjectService(store, undefined, undefined, undefined, undefined, runtimePlatform)
+    const projectService = new ProjectService(
+      store, undefined, undefined, undefined, undefined, runtimePlatform,
+      createGitProxyLookup((url) => session.defaultSession.resolveProxy(url), process.env)
+    )
     const worktreeService = new WorktreeService()
 
     const e2eAgentCommand = isE2E ? process.env.CODEFLAI_E2E_AGENT_CMD : undefined

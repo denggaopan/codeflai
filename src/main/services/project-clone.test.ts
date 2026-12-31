@@ -194,6 +194,51 @@ describe('ProjectService.clone', () => {
     expect(seen).toEqual([{ line: 'Receiving objects:   1% (1/100)', percent: 1 }])
   })
 
+  it('reports why Git failed instead of the command line and every progress refresh', async () => {
+    const CR = String.fromCharCode(13)
+    const refreshes = Array.from({ length: 100 }, (_unused, index) => `remote: Counting objects: ${String(index + 1).padStart(3)}% (${index + 1}/100)        ${CR}`).join('')
+    const stderr = `Cloning into 'my-repo'...\nremote: Enumerating objects: 100, done.        \n${refreshes}\nerror: RPC failed; curl 56 Recv failure: Connection was reset\nfatal: early EOF\n`
+    const run = vi.fn<CommandRunner['run']>(async (file, args) => {
+      // The shape Node's execFile produces: the whole of stderr appended to the command line.
+      throw new CommandError(`Command failed: git: Command failed: git ${args.join(' ')}\n${stderr}`, file, args, { stdout: '', stderr, exitCode: 128 }, { code: 128 })
+    })
+    const service = new ProjectService(store, { run })
+
+    const failure: unknown = await service.clone({ repositoryUrl, targetDirectory: directory }).catch((error: unknown) => error)
+
+    expect((failure as Error).message).toBe('git clone failed: error: RPC failed; curl 56 Recv failure: Connection was reset\nfatal: early EOF')
+    await expect(stat(join(directory, 'my-repo'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('falls back to the exit code when Git wrote nothing but progress', async () => {
+    const run = vi.fn<CommandRunner['run']>(async (file, args) => {
+      throw new CommandError('Command failed: git', file, args, { stdout: '', stderr: "Cloning into 'my-repo'...\n", exitCode: 128 }, { code: 128 })
+    })
+    const service = new ProjectService(store, { run })
+
+    await expect(service.clone({ repositoryUrl, targetDirectory: directory })).rejects.toThrow('git clone failed: exit code 128')
+  })
+
+  it('hands the system proxy to Git as environment, and only when one was found', async () => {
+    const run = vi.fn<CommandRunner['run']>().mockRejectedValue(new Error('Connection lost'))
+    const gitProxy = vi.fn(async () => 'http://127.0.0.1:7890')
+    const service = new ProjectService(store, { run }, undefined, undefined, undefined, undefined, gitProxy)
+
+    await expect(service.clone({ repositoryUrl, targetDirectory: directory })).rejects.toThrow('Connection lost')
+
+    expect(gitProxy).toHaveBeenCalledWith(repositoryUrl)
+    expect(run.mock.calls[0]![3]!.env).toEqual({ GIT_TERMINAL_PROMPT: '0', http_proxy: 'http://127.0.0.1:7890', https_proxy: 'http://127.0.0.1:7890' })
+  })
+
+  it('still clones when the proxy lookup fails', async () => {
+    const run = vi.fn<CommandRunner['run']>().mockRejectedValue(new Error('Connection lost'))
+    const service = new ProjectService(store, { run }, undefined, undefined, undefined, undefined, async () => { throw new Error('no session') })
+
+    await expect(service.clone({ repositoryUrl, targetDirectory: directory })).rejects.toThrow('Connection lost')
+
+    expect(run.mock.calls[0]![3]!.env).toEqual({ GIT_TERMINAL_PROMPT: '0' })
+  })
+
   it('ignores a cancel request when no clone is running', () => {
     const service = new ProjectService(store, { run: vi.fn() })
 
